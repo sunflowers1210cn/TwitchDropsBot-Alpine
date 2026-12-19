@@ -1,0 +1,49 @@
+name: Build Alpine (musl) Console
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-alpine:
+    name: Build Console for Alpine (linux-musl-x64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build and publish for Alpine
+        run: |
+          mkdir -p alpine-out
+
+          docker run --rm \
+            -v "$PWD":/src -w /src \
+            mcr.microsoft.com/dotnet/sdk:8.0-alpine \
+            sh -c '
+              set -e
+              apk add --no-cache icu-libs openssl
+              apk add --no-cache msquic 2>/dev/null || true
+
+              dotnet publish TwitchDropsBot.Console/TwitchDropsBot.Console.csproj \
+                -f net8.0 \
+                -r linux-musl-x64 \
+                -c Release \
+                -p:PublishSingleFile=true \
+                -p:IncludeNativeLibrariesForSelfExtract=true \
+                -p:MinVerSkip=true \
+                -p:Version=1.4.0-dev \
+                -o /src/alpine-out
+
+              cp /usr/lib/libmsquic.so* /src/alpine-out/ 2>/dev/null || true
+            '
+
+          tar czf TwitchDropsBot-Console-alpine-x64.tar.gz -C alpine-out .
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TwitchDropsBot-Console-alpine-x64
+          path: TwitchDropsBot-Console-alpine-x64.tar.gz
+          if-no-files-found: error
