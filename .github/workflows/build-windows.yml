@@ -1,0 +1,58 @@
+name: Build Windows (win-x64) Console
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build Console for Windows (win-x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup dotnet
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish for Windows
+        shell: pwsh
+        run: |
+          $releaseName = "TwitchDropsBot-Console-win-x64"
+          New-Item -ItemType Directory -Force -Path $releaseName | Out-Null
+
+          dotnet publish TwitchDropsBot.Console/TwitchDropsBot.Console.csproj `
+            -f net8.0 `
+            -r win-x64 `
+            -c Release `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:MinVerSkip=true `
+            -p:Version=1.4.0-dev `
+            -o $releaseName
+
+
+          $zipPath = Join-Path $env:RUNNER_TEMP 'msquic-win.zip'
+          $extractPath = Join-Path $env:RUNNER_TEMP 'msquic-win'
+          Invoke-WebRequest -Uri 'https://github.com/microsoft/msquic/releases/download/v2.4.10/msquic_windows_x64_Release_schannel.zip' -OutFile $zipPath -UseBasicParsing
+          if (Test-Path $extractPath) { Remove-Item $extractPath -Recurse -Force }
+          Expand-Archive -Path $zipPath -DestinationPath $extractPath -Force
+          $dll = Get-ChildItem -Path $extractPath -Recurse -Filter 'msquic.dll' | Select-Object -First 1
+          if ($dll) {
+            Copy-Item $dll.FullName (Join-Path $releaseName 'msquic.dll') -Force
+          } else {
+            Write-Host 'msquic.dll not found in zip, skipping'
+          }
+
+          Compress-Archive -Path (Join-Path $releaseName '*') -DestinationPath "$releaseName.zip" -Force
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TwitchDropsBot-Console-win-x64
+          path: TwitchDropsBot-Console-win-x64.zip
+          if-no-files-found: error
